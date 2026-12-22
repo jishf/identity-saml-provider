@@ -16,6 +16,8 @@ import (
 type HandlerConfig struct {
 	BridgeBaseURL     string
 	PendingRequestTTL time.Duration
+	AdminUsername     string
+	AdminPassword     string
 
 	// DevMode controls cookie security attributes. When true, the
 	// Secure attribute is omitted from session cookies to allow

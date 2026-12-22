@@ -22,6 +22,8 @@ func validConfig() app.Config {
 		HydraPublicURL:      "http://localhost:4444",
 		ClientID:            "service-bridge-client",
 		ClientSecret:        "secret",
+		AdminUsername:       "admin",
+		AdminPassword:       "test-password",
 		DBHost:              "localhost",
 		DBPort:              5432,
 		DBName:              "saml_provider",
@@ -500,6 +502,23 @@ func TestConfig_EnvconfigProcess_CustomSignatureMethod(t *testing.T) {
 	}
 }
 
+func TestConfig_EnvconfigProcess_AdminCredentials(t *testing.T) {
+	t.Setenv("SAML_PROVIDER_ADMIN_USERNAME", "operator")
+	t.Setenv("SAML_PROVIDER_ADMIN_PASSWORD", "test-password")
+
+	var cfg app.Config
+	if err := envconfig.Process("", &cfg); err != nil {
+		t.Fatalf("envconfig.Process() error: %v", err)
+	}
+
+	if cfg.AdminUsername != "operator" {
+		t.Errorf("AdminUsername = %q, want %q", cfg.AdminUsername, "operator")
+	}
+	if cfg.AdminPassword != "test-password" {
+		t.Errorf("AdminPassword = %q, want %q", cfg.AdminPassword, "test-password")
+	}
+}
+
 func TestConfig_SAMLSignatureMethodURI(t *testing.T) {
 	tests := []struct {
 		method string
@@ -701,6 +720,27 @@ func TestConfig_Validate(t *testing.T) {
 		{
 			name:   "dev mode is valid",
 			modify: func(c *app.Config) { c.DevMode = true },
+		},
+		{
+			name: "admin authentication can be disabled when both credentials are absent",
+			modify: func(c *app.Config) {
+				c.AdminUsername = ""
+				c.AdminPassword = ""
+			},
+		},
+		{
+			name: "admin username without password is invalid",
+			modify: func(c *app.Config) {
+				c.AdminPassword = ""
+			},
+			wantErr: "SAML_PROVIDER_ADMIN_USERNAME and SAML_PROVIDER_ADMIN_PASSWORD must both be set",
+		},
+		{
+			name: "admin password without username is invalid",
+			modify: func(c *app.Config) {
+				c.AdminUsername = ""
+			},
+			wantErr: "SAML_PROVIDER_ADMIN_USERNAME and SAML_PROVIDER_ADMIN_PASSWORD must both be set",
 		},
 		{
 			name:    "invalid non-positive PendingRequestTTL",

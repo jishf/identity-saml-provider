@@ -28,6 +28,11 @@ type Config struct {
 	// human-readable output. Must not be enabled in production.
 	DevMode bool `envconfig:"SAML_PROVIDER_DEV_MODE" default:"false"`
 
+	// Admin API credentials enable Basic Authentication on the admin API and
+	// metrics endpoint when both are set.
+	AdminUsername string `envconfig:"SAML_PROVIDER_ADMIN_USERNAME" default:""`
+	AdminPassword string `envconfig:"SAML_PROVIDER_ADMIN_PASSWORD" default:""`
+
 	// ServiceName is set programmatically (not from env).
 	ServiceName string `envconfig:"-"`
 
@@ -125,6 +130,10 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("SAML_PROVIDER_OIDC_CLIENT_SECRET must not be empty")
 	}
 
+	if (c.AdminUsername == "") != (c.AdminPassword == "") {
+		return fmt.Errorf("SAML_PROVIDER_ADMIN_USERNAME and SAML_PROVIDER_ADMIN_PASSWORD must both be set")
+	}
+
 	if c.DBPort < 1 || c.DBPort > 65535 {
 		return fmt.Errorf("SAML_PROVIDER_DB_PORT must be 1–65535, got %d", c.DBPort)
 	}
@@ -162,6 +171,10 @@ func (c *Config) Validate() error {
 		c.SAMLSignatureMethod = normalizedSigMethod
 	default:
 		return fmt.Errorf("invalid SAML_PROVIDER_SIGNATURE_METHOD %q: must be one of rsa-sha256, rsa-sha384, rsa-sha512, rsa-sha1", c.SAMLSignatureMethod)
+	}
+
+	if c.AdminUsername == "" {
+		fmt.Println("WARNING: Basic Authentication for the admin API and /metrics is disabled because admin credentials are not configured.")
 	}
 
 	if c.DevMode {

@@ -118,6 +118,8 @@ func Build(ctx context.Context, cfg Config, logger *logging.ZapLogger) (*App, er
 	handlerCfg := handler.HandlerConfig{
 		BridgeBaseURL:       cfg.BridgeBaseURL,
 		PendingRequestTTL:   cfg.PendingRequestTTL,
+		AdminUsername:       cfg.AdminUsername,
+		AdminPassword:       cfg.AdminPassword,
 		DevMode:             cfg.DevMode,
 		SAMLSignatureMethod: cfg.SAMLSignatureMethodURI(),
 		SAMLDigestMethod:    cfg.SAMLDigestMethodURI(),
@@ -155,7 +157,10 @@ func Build(ctx context.Context, cfg Config, logger *logging.ZapLogger) (*App, er
 	// metrics/logs.
 	router.Get("/healthz", healthHandler.HandleHealthz)
 	router.Get("/readyz", healthHandler.HandleReadyz)
-	router.Handle("/metrics", promhttp.Handler())
+	router.Handle("/metrics", handler.BasicAuthMiddleware(
+		cfg.AdminUsername,
+		cfg.AdminPassword,
+	)(promhttp.Handler()))
 
 	// Business routes — wrapped in a Group so middleware only
 	// applies to these routes, not to health/metrics probes.

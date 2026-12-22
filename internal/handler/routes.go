@@ -17,8 +17,12 @@ func (h *Handlers) RegisterRoutes(r chi.Router) {
 	r.HandleFunc("/saml/callback", h.HandleOIDCCallback)
 
 	// Admin API
-	r.Post("/admin/service-providers", h.HandleRegisterServiceProvider)
-	r.Get("/admin/service-providers", h.HandleGetServiceProvider)
-	r.Put("/admin/service-providers/attribute-mapping", h.HandleUpdateAttributeMapping)
-	r.Delete("/admin/service-providers/attribute-mapping", h.HandleDeleteAttributeMapping)
+	r.Group(func(r chi.Router) {
+		r.Use(BasicAuthMiddleware(h.config.AdminUsername, h.config.AdminPassword))
+
+		r.Post("/admin/service-providers", h.HandleRegisterServiceProvider)
+		r.Get("/admin/service-providers", h.HandleGetServiceProvider)
+		r.Put("/admin/service-providers/attribute-mapping", h.HandleUpdateAttributeMapping)
+		r.Delete("/admin/service-providers/attribute-mapping", h.HandleDeleteAttributeMapping)
+	})
 }
