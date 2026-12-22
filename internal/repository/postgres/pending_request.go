@@ -50,8 +50,8 @@ func (r *PendingRequestRepo) Save(ctx context.Context, req *domain.PendingAuthnR
 
 	query, args, err := psql.
 		Insert("pending_requests").
-		Columns("request_id", "saml_request", "relay_state", "client_metadata", "created_at", "expire_at").
-		Values(req.RequestID, req.SAMLRequest, req.RelayState, metadataJSON, req.CreatedAt, req.ExpireAt).
+		Columns("request_id", "saml_request", "relay_state", "http_method", "client_metadata", "created_at", "expire_at").
+		Values(req.RequestID, req.SAMLRequest, req.RelayState, req.HTTPMethod, metadataJSON, req.CreatedAt, req.ExpireAt).
 		// We use DO UPDATE to handle user login retries with the same request_id.
 		// This refreshes the TTL (expire_at) and updates the client metadata
 		// (IP and User-Agent) to match the latest retry attempt.
@@ -59,6 +59,7 @@ func (r *PendingRequestRepo) Save(ctx context.Context, req *domain.PendingAuthnR
 		Suffix(`ON CONFLICT (request_id) DO UPDATE SET
 			saml_request    = EXCLUDED.saml_request,
 			relay_state     = EXCLUDED.relay_state,
+			http_method     = EXCLUDED.http_method,
 			client_metadata = EXCLUDED.client_metadata,
 			created_at      = EXCLUDED.created_at,
 			expire_at       = EXCLUDED.expire_at`).
@@ -89,7 +90,7 @@ func (r *PendingRequestRepo) GetAndDelete(ctx context.Context, requestID string)
 		Delete("pending_requests").
 		Where(sq.Eq{"request_id": requestID}).
 		Where("expire_at >= NOW()").
-		Suffix("RETURNING request_id, saml_request, relay_state, client_metadata, created_at, expire_at").
+		Suffix("RETURNING request_id, saml_request, relay_state, http_method, client_metadata, created_at, expire_at").
 		ToSql()
 	if err != nil {
 		span.RecordError(err)
@@ -103,6 +104,7 @@ func (r *PendingRequestRepo) GetAndDelete(ctx context.Context, requestID string)
 		&req.RequestID,
 		&req.SAMLRequest,
 		&req.RelayState,
+		&req.HTTPMethod,
 		&metadataBytes,
 		&req.CreatedAt,
 		&req.ExpireAt,

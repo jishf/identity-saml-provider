@@ -11,6 +11,7 @@ type PendingAuthnRequest struct {
 	RequestID      string
 	SAMLRequest    string
 	RelayState     string
+	HTTPMethod     string
 	ClientMetadata map[string]string
 	CreatedAt      time.Time
 	ExpireAt       time.Time

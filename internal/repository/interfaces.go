@@ -40,7 +40,6 @@ type ServiceProviderRepository interface {
 }
 
 // PendingRequestRepository manages in-flight SAML AuthnRequests.
-// This replaces the in-memory map in the current Server struct.
 type PendingRequestRepository interface {
 	Save(ctx context.Context, req *domain.PendingAuthnRequest) error
 	GetAndDelete(ctx context.Context, requestID string) (*domain.PendingAuthnRequest, error)

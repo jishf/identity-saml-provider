@@ -243,6 +243,7 @@ func TestSAMLSessionAdapter_GetSession(t *testing.T) {
 				RelayState: "relay-headers",
 			},
 			modifyReq: func(r *http.Request) {
+				r.Method = http.MethodPost
 				r.Header.Set("X-Forwarded-For", "192.168.1.100, 10.0.0.1")
 				r.Header.Set("User-Agent", "Mozilla-Custom/1.0")
 			},
@@ -252,6 +253,7 @@ func TestSAMLSessionAdapter_GetSession(t *testing.T) {
 					check: func(p *domain.PendingAuthnRequest) bool {
 						return p.SAMLRequest == "encoded-request" &&
 							p.RelayState == "relay-headers" &&
+							p.HTTPMethod == http.MethodPost &&
 							p.ClientMetadata != nil &&
 							p.ClientMetadata["client_ip"] == "192.168.1.100" &&
 							p.ClientMetadata["user_agent"] == "Mozilla-Custom/1.0" &&

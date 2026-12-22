@@ -36,12 +36,14 @@ func TestHandleOIDCCallback(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		query      string
-		cookie     func(r *http.Request)
-		setup      func(deps *testHandlerDeps)
-		wantStatus int
-		wantHeader string // expected Location header substring
+		name           string
+		query          string
+		cookie         func(r *http.Request)
+		setup          func(deps *testHandlerDeps)
+		wantStatus     int
+		wantHeader     string // expected Location header substring
+		wantBody       string
+		wantPostReplay bool
 	}{
 		{
 			name:  "success — redirect to SSO with pending request",
@@ -67,6 +69,32 @@ func TestHandleOIDCCallback(t *testing.T) {
 			},
 			wantStatus: http.StatusFound,
 			wantHeader: "/saml/sso?",
+		},
+		{
+			name:  "success — POST-bound SAML request is replayed with form POST",
+			query: "code=valid-code&state=" + testStateValue + ":req-post",
+			cookie: func(r *http.Request) {
+				addOAuthNonceCookie(r, testStateValue, testNonceValue)
+			},
+			setup: func(deps *testHandlerDeps) {
+				deps.oidc.EXPECT().ExchangeCode(gomock.Any(), "valid-code", testNonceValue).Return(&service.OIDCClaims{
+					Sub:   "user-sub",
+					Email: "user@example.com",
+				}, nil)
+				deps.sessions.EXPECT().CreateFromOIDC(gomock.Any(), gomock.Any()).Return(&domain.Session{
+					ID:         "session-post",
+					ExpireTime: time.Now().Add(10 * time.Minute),
+				}, nil)
+				deps.pending.EXPECT().Retrieve(gomock.Any(), "req-post").Return(&domain.PendingAuthnRequest{
+					RequestID:   "req-post",
+					SAMLRequest: "encoded-saml",
+					RelayState:  "relay&value",
+					HTTPMethod:  http.MethodPost,
+				}, nil)
+			},
+			wantStatus:     http.StatusOK,
+			wantBody:       `method="post" action="http://localhost:8082/saml/sso"`,
+			wantPostReplay: true,
 		},
 		{
 			name:  "success — no pending request, relay in state",
@@ -232,6 +260,24 @@ func TestHandleOIDCCallback(t *testing.T) {
 				loc := rec.Header().Get("Location")
 				if loc == "" || !strings.Contains(loc, tt.wantHeader) {
 					t.Errorf("Location = %q, want containing %q", loc, tt.wantHeader)
+				}
+			}
+			if tt.wantBody != "" && !strings.Contains(rec.Body.String(), tt.wantBody) {
+				t.Errorf("body = %q, want containing %q", rec.Body.String(), tt.wantBody)
+			}
+			if tt.wantPostReplay {
+				body := rec.Body.String()
+				if !strings.Contains(body, `name="SAMLRequest" value="encoded-saml"`) {
+					t.Errorf("POST replay form does not include the original SAMLRequest: %q", body)
+				}
+				if !strings.Contains(body, `name="RelayState" value="relay&amp;value"`) {
+					t.Errorf("POST replay form does not safely preserve RelayState: %q", body)
+				}
+				if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+					t.Errorf("Cache-Control = %q, want no-store", got)
+				}
+				if rec.Header().Get("Location") != "" {
+					t.Errorf("POST replay should not redirect, Location = %q", rec.Header().Get("Location"))
 				}
 			}
 		})

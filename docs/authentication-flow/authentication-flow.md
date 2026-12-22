@@ -47,8 +47,8 @@ hasn't expired. If a valid session exists,
 If no valid session exists:
 
 - The original SAML request data (request ID, encoded
-  `SAMLRequest`, and `RelayState`) is stored in memory
-  as a pending request
+  `SAMLRequest`, and `RelayState`) is stored in PostgreSQL
+  as a short-lived pending request
 - The bridge constructs an OAuth2 `state` parameter
   encoding the SAML request ID and optional RelayState
   (format: `"requestID"` or `"requestID:relayState"`)
@@ -92,7 +92,9 @@ The bridge creates a session from the OIDC claims:
    request store using the `state` parameter (the
    pending request is consumed and deleted on retrieval)
 5. Redirects the user back to `/saml/sso` with the
-   original `SAMLRequest` and `RelayState`
+   original `SAMLRequest` and `RelayState`, preserving
+   the inbound HTTP binding (POST is replayed using an
+   auto-submitting browser form)
 
 ### 8. Bridge Generates SAML Response
 
@@ -152,7 +154,7 @@ sequenceDiagram
 
     Note over User, Kratos: Phase 3 - OIDC Authentication via Hydra
 
-    Bridge->>Bridge: 4. Store pending SAML request in memory
+    Bridge->>DB: 4. Store pending SAML request
     Bridge->>Bridge: Build state = "requestID:relayState"
     Bridge-->>User: Redirect to Hydra authorization URL
 
@@ -178,8 +180,8 @@ sequenceDiagram
     Bridge->>DB: 7. Save session (10 min TTL)
     DB-->>Bridge: OK
 
-    Bridge->>Bridge: Recover pending SAML request from state
-    Bridge-->>User: Set saml_session cookie, redirect to /saml/sso with SAMLRequest
+    Bridge->>DB: Recover and consume pending SAML request
+    Bridge-->>User: Set saml_session cookie, replay request using its original binding
 
     Note over User, Kratos: Phase 5 - SAML Response Generation
 

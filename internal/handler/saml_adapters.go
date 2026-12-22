@@ -159,6 +159,7 @@ func (a *SAMLSessionAdapter) GetSession(w http.ResponseWriter, r *http.Request, 
 				RequestID:   req.Request.ID,
 				SAMLRequest: samlRequest,
 				RelayState:  req.RelayState,
+				HTTPMethod:  r.Method,
 				ClientMetadata: map[string]string{
 					"client_ip":  clientIP,
 					"user_agent": userAgent,

@@ -4,7 +4,9 @@
 package handler
 
 import (
+	"bytes"
 	"errors"
+	"html/template"
 	"net/http"
 	"net/url"
 	"path"
@@ -16,8 +18,21 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/canonical/identity-saml-provider/internal/crypto"
+	"github.com/canonical/identity-saml-provider/internal/domain"
 	"github.com/canonical/identity-saml-provider/internal/logging"
 )
+
+var samlPostReplayForm = template.Must(template.New("saml-post-replay").Parse(`<!doctype html>
+<html>
+<body>
+<form id="saml-request" method="post" action="{{.Action}}">
+  <input type="hidden" name="SAMLRequest" value="{{.SAMLRequest}}">
+  <input type="hidden" name="RelayState" value="{{.RelayState}}">
+  <button type="submit">Continue</button>
+</form>
+<script>document.getElementById("saml-request").submit()</script>
+</body>
+</html>`))
 
 // HandleOIDCCallback handles GET /saml/callback — the OIDC redirect from Hydra.
 func (h *Handlers) HandleOIDCCallback(w http.ResponseWriter, r *http.Request) {
@@ -138,14 +153,12 @@ func (h *Handlers) HandleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	bridgeURL.Path = path.Join(bridgeURL.Path, "saml", "sso")
 
 	query := url.Values{}
+	var pendingRequest *domain.PendingAuthnRequest
 	if requestID != "" {
 		pending, err := h.pending.Retrieve(ctx, requestID)
 		if err == nil && pending != nil {
 			h.monitor.IncrementBridgeOperation("pending_request_retrieve", "success")
-			query.Set("SAMLRequest", pending.SAMLRequest)
-			if pending.RelayState != "" {
-				query.Set("RelayState", pending.RelayState)
-			}
+			pendingRequest = pending
 		} else {
 			h.monitor.IncrementBridgeOperation("pending_request_retrieve", "error")
 			if relayState != "" {
@@ -156,6 +169,23 @@ func (h *Handlers) HandleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		query.Set("RelayState", relayState)
 	}
 
+	if pendingRequest != nil && pendingRequest.HTTPMethod == http.MethodPost {
+		if err := writeSAMLPostReplayForm(w, bridgeURL.String(), pendingRequest); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, "failed to render SAML POST replay")
+			logger.Errorw("Failed to render SAML POST replay form", "error", err)
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+		}
+		return
+	}
+
+	if pendingRequest != nil {
+		query.Set("SAMLRequest", pendingRequest.SAMLRequest)
+		if pendingRequest.RelayState != "" {
+			query.Set("RelayState", pendingRequest.RelayState)
+		}
+	}
+
 	if len(query) > 0 {
 		bridgeURL.RawQuery = query.Encode()
 	}
@@ -163,6 +193,26 @@ func (h *Handlers) HandleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 
 	logger.Debugw("Session created, redirecting back to SAML SSO handler")
 	http.Redirect(w, r, redirectURL, http.StatusFound)
+}
+
+func writeSAMLPostReplayForm(w http.ResponseWriter, action string, pending *domain.PendingAuthnRequest) error {
+	var body bytes.Buffer
+	if err := samlPostReplayForm.Execute(&body, struct {
+		Action      string
+		SAMLRequest string
+		RelayState  string
+	}{
+		Action:      action,
+		SAMLRequest: pending.SAMLRequest,
+		RelayState:  pending.RelayState,
+	}); err != nil {
+		return err
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, err := w.Write(body.Bytes())
+	return err
 }
 
 // parseState splits the OAuth2 state parameter into state value, request ID, and relay state.
