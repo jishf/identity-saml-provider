@@ -306,6 +306,30 @@ func TestConfig_HydraConfig(t *testing.T) {
 	}
 }
 
+func TestConfig_HydraConfig_ProviderNeutralIssuer(t *testing.T) {
+	cfg := app.Config{
+		OIDCIssuerURL:  "https://pocketid.example.com",
+		HydraPublicURL: "http://localhost:4444",
+	}
+
+	if got := cfg.HydraConfig().IssuerURL; got != cfg.OIDCIssuerURL {
+		t.Errorf("HydraConfig().IssuerURL = %q, want %q", got, cfg.OIDCIssuerURL)
+	}
+}
+
+func TestConfig_EnvconfigProcess_OIDCIssuerURL(t *testing.T) {
+	t.Setenv("SAML_PROVIDER_OIDC_ISSUER_URL", "https://pocketid.example.com")
+
+	var cfg app.Config
+	if err := envconfig.Process("", &cfg); err != nil {
+		t.Fatalf("envconfig.Process() error: %v", err)
+	}
+
+	if got := cfg.HydraConfig().IssuerURL; got != "https://pocketid.example.com" {
+		t.Errorf("HydraConfig().IssuerURL = %q, want provider-neutral issuer", got)
+	}
+}
+
 func TestConfig_OIDCConfig(t *testing.T) {
 	tests := []struct {
 		name            string
@@ -621,6 +645,20 @@ func TestConfig_Validate(t *testing.T) {
 			name:    "unsupported HydraPublicURL scheme",
 			modify:  func(c *app.Config) { c.HydraPublicURL = "ftp://hydra:4444" },
 			wantErr: "SAML_PROVIDER_HYDRA_PUBLIC_URL scheme must be http or https",
+		},
+		{
+			name: "invalid provider-neutral issuer scheme",
+			modify: func(c *app.Config) {
+				c.OIDCIssuerURL = "ftp://pocketid.example.com"
+			},
+			wantErr: "SAML_PROVIDER_OIDC_ISSUER_URL scheme must be http or https",
+		},
+		{
+			name: "provider-neutral issuer allows empty legacy Hydra URL",
+			modify: func(c *app.Config) {
+				c.OIDCIssuerURL = "https://pocketid.example.com"
+				c.HydraPublicURL = ""
+			},
 		},
 		{
 			name:    "empty ClientID",

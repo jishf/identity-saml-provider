@@ -38,7 +38,8 @@ type Config struct {
 	OtelSampler      string  `envconfig:"SAML_PROVIDER_OTEL_SAMPLER" default:"parentbased_traceidratio"`
 	OtelSamplerRatio float64 `envconfig:"SAML_PROVIDER_OTEL_SAMPLER_RATIO" default:"0.1"`
 
-	// Ory Hydra Configuration
+	// OIDC Provider Configuration
+	OIDCIssuerURL   string `envconfig:"SAML_PROVIDER_OIDC_ISSUER_URL" default:""`
 	HydraPublicURL  string `envconfig:"SAML_PROVIDER_HYDRA_PUBLIC_URL" default:"http://localhost:4444"`
 	HydraCACertPath string `envconfig:"SAML_PROVIDER_HYDRA_CA_CERT_PATH" default:""`
 	ClientID        string `envconfig:"SAML_PROVIDER_OIDC_CLIENT_ID" default:"service-bridge-client"`
@@ -105,15 +106,16 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("SAML_PROVIDER_BRIDGE_BASE_PORT must be 1–65535, got %d", c.BridgeBasePort)
 	}
 
-	if c.HydraPublicURL == "" {
-		return fmt.Errorf("SAML_PROVIDER_HYDRA_PUBLIC_URL must not be empty")
+	issuerURL, issuerEnv := c.oidcIssuerURL()
+	if issuerURL == "" {
+		return fmt.Errorf("%s must not be empty", issuerEnv)
 	}
-	hydraURL, err := url.ParseRequestURI(c.HydraPublicURL)
+	parsedIssuerURL, err := url.ParseRequestURI(issuerURL)
 	if err != nil {
-		return fmt.Errorf("invalid SAML_PROVIDER_HYDRA_PUBLIC_URL %q: %w", c.HydraPublicURL, err)
+		return fmt.Errorf("invalid %s %q: %w", issuerEnv, issuerURL, err)
 	}
-	if hydraURL.Scheme != "http" && hydraURL.Scheme != "https" {
-		return fmt.Errorf("SAML_PROVIDER_HYDRA_PUBLIC_URL scheme must be http or https, got %q", hydraURL.Scheme)
+	if parsedIssuerURL.Scheme != "http" && parsedIssuerURL.Scheme != "https" {
+		return fmt.Errorf("%s scheme must be http or https, got %q", issuerEnv, parsedIssuerURL.Scheme)
 	}
 
 	if c.ClientID == "" {
@@ -214,10 +216,22 @@ func (c *Config) DatabaseDSN() string {
 // HydraConfig returns the subset of config needed by the Hydra OIDC client.
 func (c *Config) HydraConfig() hydra.Config {
 	return hydra.Config{
-		IssuerURL:  c.HydraPublicURL,
+		IssuerURL:  c.oidcIssuerURLValue(),
 		DevMode:    c.DevMode,
 		CACertPath: c.HydraCACertPath,
 	}
+}
+
+func (c *Config) oidcIssuerURL() (string, string) {
+	if c.OIDCIssuerURL != "" {
+		return c.OIDCIssuerURL, "SAML_PROVIDER_OIDC_ISSUER_URL"
+	}
+	return c.HydraPublicURL, "SAML_PROVIDER_HYDRA_PUBLIC_URL"
+}
+
+func (c *Config) oidcIssuerURLValue() string {
+	issuerURL, _ := c.oidcIssuerURL()
+	return issuerURL
 }
 
 // OIDCConfig returns the OIDC client credentials and redirect settings.

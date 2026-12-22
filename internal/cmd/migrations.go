@@ -7,8 +7,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 
+	"github.com/canonical/identity-saml-provider/internal/app"
 	"github.com/canonical/identity-saml-provider/migrations"
+	"github.com/kelseyhightower/envconfig"
 	_ "github.com/lib/pq"
 	"github.com/pressly/goose/v3"
 	"github.com/spf13/cobra"
@@ -19,6 +22,16 @@ var (
 	noHeaders bool
 )
 
+type migrationDatabaseConfig struct {
+	Host       string `envconfig:"HOST"`
+	Port       int    `envconfig:"PORT" default:"5432"`
+	Name       string `envconfig:"NAME"`
+	User       string `envconfig:"USER"`
+	Password   string `envconfig:"PASSWORD"`
+	SSLMode    string `envconfig:"SSLMODE"`
+	CACertPath string `envconfig:"CA_CERT_PATH"`
+}
+
 var migrationsCmd = &cobra.Command{
 	Use:   "migrations",
 	Short: "Run database migrations",
@@ -27,7 +40,6 @@ var migrationsCmd = &cobra.Command{
 
 func init() {
 	migrationsCmd.PersistentFlags().StringVar(&dsn, "dsn", "", "PostgreSQL DSN connection string")
-	_ = migrationsCmd.MarkPersistentFlagRequired("dsn")
 
 	migrationsRollbackCmd.Flags().Int64("version", -1, "Target version to migrate down to (default: roll back one)")
 	migrationsShowCmd.Flags().BoolVar(&noHeaders, "no-headers", false, "Suppress column headers in tabular text output")
@@ -40,6 +52,39 @@ func init() {
 	rootCmd.AddCommand(migrationsCmd)
 }
 
+func migrationDSN() (string, error) {
+	if dsn != "" {
+		return dsn, nil
+	}
+
+	for _, name := range []string{
+		"SAML_PROVIDER_DB_HOST",
+		"SAML_PROVIDER_DB_NAME",
+		"SAML_PROVIDER_DB_USER",
+		"SAML_PROVIDER_DB_PASSWORD",
+	} {
+		if os.Getenv(name) == "" {
+			return "", fmt.Errorf("--dsn is required unless %s and the other SAML_PROVIDER_DB_* settings are set", name)
+		}
+	}
+
+	var dbConfig migrationDatabaseConfig
+	if err := envconfig.Process("SAML_PROVIDER_DB", &dbConfig); err != nil {
+		return "", fmt.Errorf("cannot process database configuration: %w", err)
+	}
+
+	cfg := app.Config{
+		DBHost:       dbConfig.Host,
+		DBPort:       dbConfig.Port,
+		DBName:       dbConfig.Name,
+		DBUser:       dbConfig.User,
+		DBPassword:   dbConfig.Password,
+		DBSSLMode:    dbConfig.SSLMode,
+		DBCACertPath: dbConfig.CACertPath,
+	}
+	return cfg.DatabaseDSN(), nil
+}
+
 func newGooseProvider(db *sql.DB, isJSON bool) (*goose.Provider, error) {
 	var opts []goose.ProviderOption
 	if isJSON {
@@ -50,7 +95,12 @@ func newGooseProvider(db *sql.DB, isJSON bool) (*goose.Provider, error) {
 }
 
 func openMigrateDB(cmd *cobra.Command) (*sql.DB, error) {
-	db, err := sql.Open("postgres", dsn)
+	connectionString, err := migrationDSN()
+	if err != nil {
+		return nil, err
+	}
+
+	db, err := sql.Open("postgres", connectionString)
 	if err != nil {
 		return nil, fmt.Errorf("cannot open database handle: %w", err)
 	}

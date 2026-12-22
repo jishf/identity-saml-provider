@@ -79,6 +79,9 @@ sequenceDiagram
 
 ## Quick Start
 
+For a non-development Docker Compose deployment using an external OIDC
+provider, see [Production Docker Compose deployment](docs/deployment/docker-compose.md).
+
 ### 1. Local Development via Docker Compose
 
 This configuration provisions Ory Hydra, Ory Kratos, PostgreSQL, and

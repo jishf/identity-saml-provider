@@ -1,0 +1,106 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${SAML_PROVIDER_DB_NAME:?Set SAML_PROVIDER_DB_NAME in .env}
+      POSTGRES_USER: ${SAML_PROVIDER_DB_USER:?Set SAML_PROVIDER_DB_USER in .env}
+      POSTGRES_PASSWORD: ${SAML_PROVIDER_DB_PASSWORD:?Set SAML_PROVIDER_DB_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - database
+
+  migrate:
+    image: ${BRIDGE_IMAGE:-identity-saml-provider:local}
+    command: ["migrations", "apply"]
+    restart: "no"
+    environment:
+      SAML_PROVIDER_DB_HOST: postgres
+      SAML_PROVIDER_DB_PORT: "5432"
+      SAML_PROVIDER_DB_NAME: ${SAML_PROVIDER_DB_NAME:?Set SAML_PROVIDER_DB_NAME in .env}
+      SAML_PROVIDER_DB_USER: ${SAML_PROVIDER_DB_USER:?Set SAML_PROVIDER_DB_USER in .env}
+      SAML_PROVIDER_DB_PASSWORD: ${SAML_PROVIDER_DB_PASSWORD:?Set SAML_PROVIDER_DB_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - database
+
+  bridge:
+    image: ${BRIDGE_IMAGE:-identity-saml-provider:local}
+    command: ["serve"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SAML_PROVIDER_BRIDGE_BASE_PORT: "8082"
+      SAML_PROVIDER_BRIDGE_BASE_URL: ${SAML_PROVIDER_BRIDGE_BASE_URL:?Set SAML_PROVIDER_BRIDGE_BASE_URL in .env}
+      SAML_PROVIDER_DEV_MODE: "false"
+      SAML_PROVIDER_OIDC_ISSUER_URL: ${SAML_PROVIDER_OIDC_ISSUER_URL:?Set SAML_PROVIDER_OIDC_ISSUER_URL in .env}
+      SAML_PROVIDER_OIDC_CLIENT_ID: ${SAML_PROVIDER_OIDC_CLIENT_ID:?Set SAML_PROVIDER_OIDC_CLIENT_ID in .env}
+      SAML_PROVIDER_OIDC_CLIENT_SECRET: ${SAML_PROVIDER_OIDC_CLIENT_SECRET:?Set SAML_PROVIDER_OIDC_CLIENT_SECRET in .env}
+      SAML_PROVIDER_DB_HOST: postgres
+      SAML_PROVIDER_DB_PORT: "5432"
+      SAML_PROVIDER_DB_NAME: ${SAML_PROVIDER_DB_NAME:?Set SAML_PROVIDER_DB_NAME in .env}
+      SAML_PROVIDER_DB_USER: ${SAML_PROVIDER_DB_USER:?Set SAML_PROVIDER_DB_USER in .env}
+      SAML_PROVIDER_DB_PASSWORD: ${SAML_PROVIDER_DB_PASSWORD:?Set SAML_PROVIDER_DB_PASSWORD in .env}
+      SAML_PROVIDER_CERT_PATH: ${SAML_PROVIDER_CERT_PATH:?Set SAML_PROVIDER_CERT_PATH in .env}
+      SAML_PROVIDER_KEY_PATH: ${SAML_PROVIDER_KEY_PATH:?Set SAML_PROVIDER_KEY_PATH in .env}
+    volumes:
+      - type: bind
+        source: ${SAML_PROVIDER_CERT_SOURCE:?Set SAML_PROVIDER_CERT_SOURCE in .env}
+        target: ${SAML_PROVIDER_CERT_PATH:?Set SAML_PROVIDER_CERT_PATH in .env}
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SAML_PROVIDER_KEY_SOURCE:?Set SAML_PROVIDER_KEY_SOURCE in .env}
+        target: ${SAML_PROVIDER_KEY_PATH:?Set SAML_PROVIDER_KEY_PATH in .env}
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${BRIDGE_HOST_PORT:-8082}:8082"
+    healthcheck:
+      test:
+        - CMD
+        - /usr/bin/curl
+        - --fail
+        - --silent
+        - --show-error
+        - --connect-timeout
+        - "2"
+        - --max-time
+        - "5"
+        - http://127.0.0.1:8082/readyz
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - database
+      - ingress
+
+networks:
+  database:
+    internal: true
+  ingress:
+    name: identity-saml-provider-ingress
+
+volumes:
+  postgres-data:

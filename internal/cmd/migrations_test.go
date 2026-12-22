@@ -4,7 +4,7 @@
 package cmd
 
 import (
-	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -30,16 +30,50 @@ func TestMigrationsSubcommands(t *testing.T) {
 	}
 }
 
-func TestMigrationsRequiresDSN(t *testing.T) {
-	// Running migrations apply without --dsn should fail
-	buf := new(bytes.Buffer)
-	rootCmd.SetOut(buf)
-	rootCmd.SetErr(buf)
+func TestMigrationsRequiresDSNOrDatabaseEnvironment(t *testing.T) {
+	for _, name := range []string{
+		"SAML_PROVIDER_DB_HOST",
+		"SAML_PROVIDER_DB_NAME",
+		"SAML_PROVIDER_DB_USER",
+		"SAML_PROVIDER_DB_PASSWORD",
+	} {
+		t.Setenv(name, "")
+	}
+	previousDSN := dsn
+	dsn = ""
+	defer func() { dsn = previousDSN }()
+
 	rootCmd.SetArgs([]string{"migrations", "apply"})
 
 	err := rootCmd.Execute()
-	if err == nil {
-		t.Error("expected error when --dsn is not provided")
+	if err == nil || !strings.Contains(err.Error(), "--dsn is required") {
+		t.Errorf("expected an error requiring --dsn or database environment settings, got %v", err)
+	}
+}
+
+func TestMigrationDSNFromEnvironment(t *testing.T) {
+	for name, value := range map[string]string{
+		"SAML_PROVIDER_DB_HOST":     "postgres",
+		"SAML_PROVIDER_DB_NAME":     "saml_provider",
+		"SAML_PROVIDER_DB_USER":     "saml_user",
+		"SAML_PROVIDER_DB_PASSWORD": "p@ss:word/123",
+		"SAML_PROVIDER_DB_PORT":     "5432",
+		"SAML_PROVIDER_DB_SSLMODE":  "verify-full",
+	} {
+		t.Setenv(name, value)
+	}
+	previousDSN := dsn
+	dsn = ""
+	defer func() { dsn = previousDSN }()
+
+	got, err := migrationDSN()
+	if err != nil {
+		t.Fatalf("migrationDSN() error: %v", err)
+	}
+
+	const want = "postgres://saml_user:p%40ss%3Aword%2F123@postgres:5432/saml_provider?sslmode=verify-full"
+	if got != want {
+		t.Errorf("migrationDSN() = %q, want %q", got, want)
 	}
 }
 

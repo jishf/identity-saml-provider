@@ -1,0 +1,15 @@
+.git
+.env
+.env.*
+.local/
+bin/
+dist/
+secrets/
+k8s/secrets/
+*.rock
+*.crt
+*.key
+*.pem
+**/*.crt
+**/*.key
+**/*.pem
