@@ -4,6 +4,8 @@ This deployment runs the SAML bridge and its PostgreSQL database only.
 PocketID is an external OIDC provider and is not installed or managed by this
 Compose project. The existing development workflow remains in
 [the development Compose file](../../docker-compose.dev.yml).
+For SP registration after deployment, see
+[Register a SAML Service Provider](saml-service-provider.md).
 
 ## Prerequisites
 
